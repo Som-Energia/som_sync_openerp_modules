@@ -76,10 +76,15 @@ class OdooSyncAnalytics(osv.osv):
             profile_context = {'sync_profile': record.sync_profile}
             move = self.pool.get('account.move')._check_analytic_reassignment(
                 cursor, uid, record.res_id, context=profile_context)
+            line_obj = self.pool.get('account.move.line')
             lines = []
             for line in move.line_id:
                 if not line.debit and not line.credit:
                     continue  # Entry POSTs omit these items too.
+                if record.sync_profile == 'only_moves' and not \
+                        line_obj._allows_sync_analytics(line.account_id.code):
+                    lines.append({'pnt_erp_id': line.id, 'analytic_account_id': None})
+                    continue
                 analytic_id = None
                 if line.analytic_account_id:
                     analytic_id = self.get_odoo_id_by_erp_id(

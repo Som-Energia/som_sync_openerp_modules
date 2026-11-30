@@ -305,7 +305,13 @@ class TestAccountAccount(testing.OOTestCaseWithCursor):
             self.cursor, self.uid, 'som_sync_openerp', 'account_account_iva'
         )
         self.imd_obj.unlink(self.cursor, self.uid, [imd_id])
-        self.account_obj.unlink(self.cursor, self.uid, [account_id])
+        self.imd_obj.get_object_reference.clear_cache(
+            self.cursor.dbname, self.uid, 'som_sync_openerp', 'account_account_iva'
+        )
+        # The electricity demo chart can reference the original account from taxes.
+        self.account_obj.write(
+            self.cursor, self.uid, [account_id], {'code': '475600-test-original'}
+        )
 
         ensured_id = self.account_obj.ensure_demo_account_iva(
             self.cursor, self.uid, odoo_account_code='000475600', context={}
@@ -325,6 +331,7 @@ class TestAccountAccount(testing.OOTestCaseWithCursor):
         )
 
         self.assertEqual(xml_account_id, ensured_id)
+        self.assertNotEqual(account_id, ensured_id)
         self.assertEqual(account['name'], 'Compte IVA per linia IESE')
         self.assertEqual(account['code'], '475600')
         self.assertEqual(account['odoo_account_code'], '000475600')

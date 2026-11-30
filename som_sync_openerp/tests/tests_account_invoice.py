@@ -21,6 +21,13 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
         self.wf_service = netsvc.LocalService('workflow')
         self.maxDiff = None
         super(TestAccountInvoice, self).setUp()
+        self.sales_account_id = self.imd_obj.get_object_reference(
+            self.cursor, self.uid, 'account', 'a_sale'
+        )[1]
+        sales_account = self.openerp.pool.get('account.account').browse(
+            self.cursor, self.uid, self.sales_account_id
+        )
+        self.grouped_line_name = 'Agrupaci\xc3\xb3 {}'.format(sales_account.code)
 
     @mock.patch.object(odoo_sync.OdooSync, "get_erp_id_by_odoo_id")
     @mock.patch.object(odoo_sync.OdooSync, "common_sync_model_create_update")
@@ -28,13 +35,10 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
         invoice_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, "som_sync_openerp", "invoice_0001"
         )[1]
-        iva_tax_id = self.imd_obj.get_object_reference(
-            self.cursor, self.uid, "som_sync_openerp", "account_tax_iva"
-        )[1]
         odoo_account_id = 99
         erp_account_id = 1
         mock_syncronize_sync.return_value = (odoo_account_id, erp_account_id)
-        mock_erp_id.return_value = iva_tax_id
+        mock_erp_id.return_value = self.sales_account_id
 
         related_values = self.ai_obj.get_related_values(
             self.cursor, self.uid, invoice_id
@@ -50,7 +54,7 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
                 {
                     'account_id': odoo_account_id,
                     'extra_operations_erp': 1,
-                    'name': 'Agrupaci\xc3\xb3 1635',
+                    'name': self.grouped_line_name,
                     'price_unit': 1000.0,
                     'quantity': 1,
                     'quantity_erp': 1,
@@ -65,13 +69,10 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
         invoice_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, "som_sync_openerp", "invoice_0003"
         )[1]
-        iva_tax_id = self.imd_obj.get_object_reference(
-            self.cursor, self.uid, "som_sync_openerp", "account_tax_iva"
-        )[1]
         odoo_account_id = 99
         erp_account_id = 1
         mock_syncronize_sync.return_value = (odoo_account_id, erp_account_id)
-        mock_erp_id.return_value = iva_tax_id
+        mock_erp_id.return_value = self.sales_account_id
 
         related_values = self.ai_obj.get_related_values(
             self.cursor, self.uid, invoice_id
@@ -87,7 +88,7 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
                 {
                     'account_id': odoo_account_id,
                     'extra_operations_erp': 1,
-                    'name': 'Agrupaci\xc3\xb3 1635',
+                    'name': self.grouped_line_name,
                     'price_unit': -1000.0,
                     'quantity': -1,
                     'quantity_erp': 1,
@@ -103,13 +104,10 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
         invoice_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, "som_sync_openerp", "invoice_0003"
         )[1]
-        iva_tax_id = self.imd_obj.get_object_reference(
-            self.cursor, self.uid, "som_sync_openerp", "account_tax_iva"
-        )[1]
         odoo_account_id = 99
         erp_account_id = 1
         mock_syncronize_sync.return_value = (odoo_account_id, erp_account_id)
-        mock_erp_id.return_value = iva_tax_id
+        mock_erp_id.return_value = self.sales_account_id
         self.ai_obj.write(self.cursor, self.uid, [invoice_id], {'type': 'out_refund'})
 
         related_values = self.ai_obj.get_related_values(
@@ -126,7 +124,7 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
                 {
                     'account_id': odoo_account_id,
                     'extra_operations_erp': 1,
-                    'name': 'Agrupaci\xc3\xb3 1635',
+                    'name': self.grouped_line_name,
                     'price_unit': -1000.0,
                     'quantity': -1,
                     'quantity_erp': 1,
@@ -142,13 +140,10 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
         invoice_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, "som_sync_openerp", "invoice_0003"
         )[1]
-        iva_tax_id = self.imd_obj.get_object_reference(
-            self.cursor, self.uid, "som_sync_openerp", "account_tax_iva"
-        )[1]
         odoo_account_id = 99
         erp_account_id = 1
         mock_syncronize_sync.return_value = (odoo_account_id, erp_account_id)
-        mock_erp_id.return_value = iva_tax_id
+        mock_erp_id.return_value = self.sales_account_id
         self.ai_obj.write(self.cursor, self.uid, [invoice_id], {'type': 'in_refund'})
 
         related_values = self.ai_obj.get_related_values(
@@ -165,7 +160,7 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
                 {
                     'account_id': odoo_account_id,
                     'extra_operations_erp': 1,
-                    'name': 'Agrupaci\xc3\xb3 1635',
+                    'name': self.grouped_line_name,
                     'price_unit': -1000.0,
                     'quantity': -1,
                     'quantity_erp': 1,
@@ -180,13 +175,10 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
         invoice_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, "som_sync_openerp", "invoice_0003"
         )[1]
-        iva_tax_id = self.imd_obj.get_object_reference(
-            self.cursor, self.uid, "som_sync_openerp", "account_tax_iva"
-        )[1]
         odoo_account_id = 99
         erp_account_id = 1
         mock_syncronize_sync.return_value = (odoo_account_id, erp_account_id)
-        mock_erp_id.return_value = iva_tax_id
+        mock_erp_id.return_value = self.sales_account_id
         self.ai_obj.write(self.cursor, self.uid, [invoice_id], {'type': 'in_invoice'})
 
         related_values = self.ai_obj.get_related_values(
@@ -203,7 +195,7 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
                 {
                     'account_id': odoo_account_id,
                     'extra_operations_erp': 1,
-                    'name': 'Agrupaci\xc3\xb3 1635',
+                    'name': self.grouped_line_name,
                     'price_unit': -1000.0,
                     'quantity': -1,
                     'quantity_erp': 1,
@@ -220,14 +212,11 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
         invoice_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, "som_sync_openerp", "invoice_0002"
         )[1]
-        iva_tax_id = self.imd_obj.get_object_reference(
-            self.cursor, self.uid, "som_sync_openerp", "account_tax_iva"
-        )[1]
         odoo_account_id = 99
         erp_account_id = 1
         mock_syncronize_sync.return_value = (odoo_account_id, erp_account_id)
         mock_odoo_id.return_value = odoo_account_id
-        mock_erp_id.return_value = iva_tax_id
+        mock_erp_id.return_value = self.sales_account_id
         self.ai_obj.button_reset_taxes(self.cursor, self.uid, [invoice_id])
         self.wf_service.trg_validate(
             self.uid, 'account.invoice', invoice_id, 'invoice_open', self.cursor
@@ -255,14 +244,14 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
                 },
                 {
                     'account_id': 99,
-                    'name': 'Agrupaci\xc3\xb3 1635',
+                    'name': self.grouped_line_name,
                     'price_unit': 2000.0,
                     'quantity': 1,
                     'quantity_erp': 1,
                     'extra_operations_erp': 1,
                 }, {
                     'account_id': 99,
-                    'name': 'Agrupaci\xc3\xb3 1635',
+                    'name': self.grouped_line_name,
                     'price_unit': 2000.0,
                     'quantity': 1,
                     'quantity_erp': 1,

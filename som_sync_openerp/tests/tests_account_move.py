@@ -15,6 +15,10 @@ class TestAccountMove(testing.OOTestCaseWithCursor):
         self.imd_obj = self.openerp.pool.get("ir.model.data")
         self.sync_obj = self.openerp.pool.get("odoo.sync")
         super(TestAccountMove, self).setUp()
+        line_id = self.imd_obj.get_object_reference(
+            self.cursor, self.uid, 'som_sync_openerp', 'account_move_line_001')[1]
+        line = self.aml_obj.browse(self.cursor, self.uid, line_id)
+        self.account_obj.write(self.cursor, self.uid, [line.account_id.id], {'code': '600TEST'})
 
     def test_move_line_analytic_account_is_sent_for_only_moves_from_static_mapping(self):
         self.assertNotIn(
@@ -93,6 +97,38 @@ class TestAccountMove(testing.OOTestCaseWithCursor):
         self.assertFalse(post_remote.called)
         self.assertFalse(patch_remote.called)
 
+    def test_only_moves_omits_analytics_for_balance_sheet_accounts(self):
+        line, analytic_id, defaults = self._prepare_move_line_analytic_default()
+        context = {'sync_profile': 'only_moves'}
+        self.sync_obj.get_or_create_static_odoo_id(
+            self.cursor, self.uid, 'account.analytic.account', analytic_id, 991,
+            context=context)
+        journal_id = self.openerp.pool.get('account.analytic.journal').create(
+            self.cursor, self.uid, {'name': 'Export analytics', 'code': 'EXP', 'type': 'general'})
+        self.openerp.pool.get('account.journal').write(
+            self.cursor, self.uid, [line.journal_id.id], {'analytic_journal_id': journal_id})
+        with mock.patch.object(
+                self.sync_obj, 'get_partner_odoo_id_by_erp_id', return_value=992
+        ), mock.patch.object(defaults, 'account_get', wraps=defaults.account_get) as lookup:
+            for code, expected in (('43.0', None), ('4715.0', None), ('600TEST', 991),
+                                   ('700TEST', 991)):
+                self.account_obj.write(self.cursor, self.uid, [line.account_id.id], {'code': code})
+                lookup.reset_mock()
+                values = self.sync_obj.get_model_vals_to_sync(
+                    self.cursor, self.uid, 'account.move.line', line.id, context=context)
+                if expected:
+                    self.assertEqual(values['analytic_account_id'], expected)
+                else:
+                    self.assertNotIn('analytic_account_id', values)
+                    lookup.assert_not_called()
+                    self.aml_obj.write(
+                        self.cursor, self.uid, [line.id], {'analytic_account_id': analytic_id})
+                    values = self.sync_obj.get_model_vals_to_sync(
+                        self.cursor, self.uid, 'account.move.line', line.id, context=context)
+                    self.assertNotIn('analytic_account_id', values)
+                    self.aml_obj.write(
+                        self.cursor, self.uid, [line.id], {'analytic_account_id': False})
+
     def _prepare_move_line_analytic_default(self):
         line_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, 'som_sync_openerp', 'account_move_line_001')[1]
@@ -148,10 +184,53 @@ class TestAccountMove(testing.OOTestCaseWithCursor):
         get_default.assert_called_once_with(
             self.cursor, self.uid, account_id=line.account_id.id,
             partner_id=line.partner_id.id, product_id=line.product_id.id,
-            user_id=self.uid, date='2026-01-15', context=context)
+            user_id=self.uid, date='2026-01-15', access_tariff_id=False, context=context)
         self.assertFalse(remote_request.called)
         self.assertFalse(self.aml_obj.read(
             self.cursor, self.uid, line.id, ['analytic_account_id'])['analytic_account_id'])
+
+    def test_only_moves_selects_analytic_default_by_billed_access_tariff(self):
+        line, generic_analytic_id, defaults = self._prepare_move_line_analytic_default()
+        cr, uid = self.cursor, self.uid
+        context = {'sync_profile': 'only_moves'}
+        invoice_obj = self.openerp.pool.get('giscedata.facturacio.factura')
+        invoice_id = self.imd_obj.get_object_reference(
+            cr, uid, 'giscedata_facturacio', 'factura_0001')[1]
+        invoice = invoice_obj.browse(cr, uid, invoice_id)
+        analytic_obj = self.openerp.pool.get('account.analytic.account')
+        self.sync_obj.get_or_create_static_odoo_id(
+            cr, uid, 'account.analytic.account', generic_analytic_id, 991, context=context)
+        tariffs = []
+        for xml_id, code, remote_id in (
+                ('tarifa_20TD', '010107', 992),
+                ('tarifa_30TD', '010108', 993),
+                ('tarifa_61TD', '010109', 994)):
+            tariff_id = self.imd_obj.get_object_reference(
+                cr, uid, 'giscedata_polissa', xml_id)[1]
+            analytic_id = analytic_obj.copy(cr, uid, generic_analytic_id, {
+                'name': code, 'code': code,
+            })
+            defaults.create(cr, uid, {
+                'account_id': line.account_id.id, 'analytic_id': analytic_id,
+                'access_tariff_id': tariff_id, 'date_start': line.date, 'date_stop': line.date,
+            })
+            self.sync_obj.get_or_create_static_odoo_id(
+                cr, uid, 'account.analytic.account', analytic_id, remote_id, context=context)
+            tariffs.append((tariff_id, remote_id))
+
+        self.openerp.pool.get('account.invoice').write(
+            cr, uid, [invoice.invoice_id.id], {'move_id': line.move_id.id})
+        with mock.patch.object(self.sync_obj, 'get_partner_odoo_id_by_erp_id', return_value=995):
+            # The original invoice tariff has no specific rule.
+            for tariff_id, remote_id in [(invoice.tarifa_acces_id.id, 991)] + tariffs:
+                invoice_obj.write(cr, uid, [invoice_id], {'tarifa_acces_id': tariff_id})
+                values = self.sync_obj.get_model_vals_to_sync(
+                    cr, uid, 'account.move.line', line.id, context=context)
+                self.assertEqual(values['analytic_account_id'], remote_id)
+
+        self.assertEqual(defaults.account_get(
+            cr, uid, account_id=line.account_id.id, date=line.date
+        ).analytic_id.id, generic_analytic_id)
 
     def test_move_line_analytic_default_requires_only_moves_mapping(self):
         line, analytic_id, _ = self._prepare_move_line_analytic_default()
@@ -233,6 +312,8 @@ class TestAccountMove(testing.OOTestCaseWithCursor):
             'analytic_account_id': False, 'product_id': False,
         })
         other_line = self.aml_obj.browse(self.cursor, self.uid, other_line_id)
+        self.account_obj.write(
+            self.cursor, self.uid, [other_line.account_id.id], {'code': '700TEST'})
         self.assertNotEqual(line.account_id.id, other_line.account_id.id)
         self.sync_obj.update_odoo_id(
             self.cursor, self.uid, 'account.account', other_line.account_id.id,
