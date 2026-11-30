@@ -135,6 +135,9 @@ load the new code. Wizard wording and its translations are maintained in
 ## Analytic defaults on synchronized journal entries
 
 For `only_moves`, an explicit move-line `analytic_account_id` takes precedence.
+Only general ledger accounts in groups 6 and 7 carry analytics in `only_moves`.
+Export omits analytics for other accounts, and analytics updates clear them
+in Odoo even if the ERP line has a local assignment.
 Otherwise, export calls `account_analytic_som`'s
 `account.move.line.get_default_analytic_account()` using the line's account,
 partner, product, accounting date, billed access tariff and exporting user. The selected

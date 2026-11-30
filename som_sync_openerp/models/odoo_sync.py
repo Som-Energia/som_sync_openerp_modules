@@ -135,13 +135,16 @@ class OdooSync(osv.osv):
             raise osv.except_osv('Synchronization error',
                                  'Only account.account has a shared mapping.')
 
-    def _fields_to_sync(self, model, context=None):
+    def _fields_to_sync(self, cursor, uid, model, record_id, context=None):
         self._check_profile_model(model, context)
         model_obj = self.pool.get(model)
+        mapping_fields = model_obj.MAPPING_FIELDS_TO_SYNC
         if self._get_profile(context) == 'only_moves':
-            return getattr(model_obj, 'ONLY_MOVES_FIELDS_TO_SYNC',
-                           model_obj.MAPPING_FIELDS_TO_SYNC)
-        return model_obj.MAPPING_FIELDS_TO_SYNC
+            mapping_fields = getattr(model_obj, 'ONLY_MOVES_FIELDS_TO_SYNC', mapping_fields)
+            if hasattr(model_obj, 'filter_sync_fields'):
+                return model_obj.filter_sync_fields(
+                    cursor, uid, record_id, mapping_fields, context=context)
+        return mapping_fields
 
     def _validate_profile_attempt(self, cursor, uid, model, ids, context=None):
         """Persist rejected attempts without admitting them to the sync engine."""
@@ -426,7 +429,7 @@ class OdooSync(osv.osv):
             context = {}
         rp_obj = self.pool.get(model)
 
-        mapping_fields = self._fields_to_sync(model, context)
+        mapping_fields = self._fields_to_sync(cursor, uid, model, id, context=context)
 
         result_data = {}
 

@@ -22,6 +22,9 @@ class TestEntryAnalytics(testing.OOTestCaseWithCursor):
             self.moves.post(self.cursor, self.uid, [self.move_id])
         move = self.moves.browse(self.cursor, self.uid, self.move_id)
         self.line_ids = sorted(line.id for line in move.line_id)
+        first_line = self.lines.browse(self.cursor, self.uid, self.line_ids[0])
+        self.openerp.pool.get('account.account').write(
+            self.cursor, self.uid, [first_line.account_id.id], {'code': '600TEST'})
         analytic_journal = self.openerp.pool.get('account.analytic.journal').create(
             self.cursor, self.uid, {'name': 'Sync analytics', 'code': 'SYN', 'type': 'general'})
         self.openerp.pool.get('account.journal').write(
@@ -119,8 +122,6 @@ class TestEntryAnalytics(testing.OOTestCaseWithCursor):
                      erp_id=self.analytic_id, odoo_id=999)
         with mock.patch.object(self.sync, 'sync_entry_analytics'):
             self.apply(self.analytic_id)
-            self.lines.write(self.cursor, self.uid, [self.line_ids[1]],
-                             {'analytic_account_id': False})
         defaults = self.openerp.pool.get('account.analytic.default')
         with mock.patch.object(defaults, 'account_get') as lookup:
             result, patch = self.run_patch(sync_id)

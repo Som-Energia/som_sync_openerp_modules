@@ -25,6 +25,20 @@ class AccountMoveLine(osv.osv):
     MAPPING_CONSTANTS = {
     }
 
+    @staticmethod
+    def _allows_sync_analytics(account_code):
+        return (account_code or '').startswith(('6', '7'))
+
+    def filter_sync_fields(self, cr, uid, line_id, mapping_fields, context=None):
+        if 'analytic_account_id' not in mapping_fields:
+            return mapping_fields
+        line = self.browse(cr, uid, line_id, context=context)
+        if self._allows_sync_analytics(line.account_id.code):
+            return mapping_fields
+        mapping_fields = mapping_fields.copy()
+        del mapping_fields['analytic_account_id']
+        return mapping_fields
+
     def get_default_sync_fk(self, cr, uid, line_id, field, context=None):
         """Return a local default FK for export without changing the source line."""
         if field != 'analytic_account_id' or \
