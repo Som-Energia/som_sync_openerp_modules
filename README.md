@@ -141,6 +141,22 @@ account, partner, product and accounting date, and the exporting user. The selec
 fails synchronization. No matching rule, or a rule without `analytic_id`, leaves
 the exported line without an analytic account. The source line is never modified.
 
+For electricity invoice entries, **Analytic Defaults** also accepts an
+optional **Access Tariff** condition. It matches the tariff stored on the
+invoice, even if the contract's current tariff has changed. A matching tariff
+adds one point to the existing rule score; rules without a tariff remain
+eligible. Tariff-specific rules are excluded for other entries and outside
+`only_moves` export.
+
+Configure the rules for the relevant ledger accounts, and map the selected
+analytic accounts to Odoo in the `only_moves` profile:
+
+| Access tariff | Analytic account |
+| --- | --- |
+| 2.0TD | 010107-Vendes 2.0 |
+| 3.0TD | 010108-Vendes 3.0 |
+| 6.1TD | 010109-Vendes 6.1 |
+
 The `account_analytic_som` dependency supplies the shared matching behavior for
 all `account_get()` callers: an explicit `product_id=False` excludes
 product-specific rules before ranking, while matching products and generic rules
