@@ -30,21 +30,7 @@ class AccountMoveLine(osv.osv):
         if field != 'analytic_account_id' or \
                 self.pool.get('odoo.sync')._get_profile(context) != 'only_moves':
             return False
-        line = self.browse(cr, uid, line_id, context=context)
-        tariff_id = False
-        if line.move_id:
-            # Use the invoice's own entry, excluding collections and group moves.
-            invoice_obj = self.pool.get('giscedata.facturacio.factura')
-            invoice_ids = invoice_obj.search(
-                cr, uid, [('move_id', '=', line.move_id.id)], limit=2, context=context)
-            if len(invoice_ids) == 1:
-                invoice = invoice_obj.browse(cr, uid, invoice_ids[0], context=context)
-                tariff_id = invoice.tarifa_acces_id.id
-        default = self.pool.get('account.analytic.default').account_get(
-            cr, uid, account_id=line.account_id.id,
-            partner_id=line.partner_id.id, product_id=line.product_id.id,
-            user_id=uid, date=line.date, access_tariff_id=tariff_id, context=context)
-        return default.analytic_id.id if default and default.analytic_id else False
+        return self.get_default_analytic_account(cr, uid, line_id, context=context)
 
     def hook_last_modifications(self, cr, uid, data, context=None):
         if context is None:

@@ -708,6 +708,9 @@ class TestOdooSync(testing.OOTestCaseWithCursor):
         address_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, 'base', 'res_partner_address_8'
         )[1]
+        address = self.openerp.pool.get('res.partner.address').browse(
+            self.cursor, self.uid, address_id
+        )
 
         vals = self.sync_obj.get_model_vals_to_sync(
             self.cursor, self.uid, 'res.partner.address', address_id
@@ -729,7 +732,7 @@ class TestOdooSync(testing.OOTestCaseWithCursor):
             'lang': 'es_ES',
             'name': u'Sylvie Lelitre',
             'parent_id': 3,
-            'phone': u'555123456',
+            'phone': address.phone,
             'pnt_erp_id': 10,
             'state_id': None,
             'street': u'69 rue de Chimay',
@@ -749,10 +752,11 @@ class TestOdooSync(testing.OOTestCaseWithCursor):
         mock_syncronize_sync.return_value = (2, 2)
         mock_local_partner_odoo_id.return_value = False
         mock_partner_odoo_id.return_value = (2, True)
-        iva_tax_id = self.imd_obj.get_object_reference(
-            self.cursor, self.uid, "som_sync_openerp", "account_tax_iva"
+        sales_account_id = self.imd_obj.get_object_reference(
+            self.cursor, self.uid, 'account', 'a_sale'
         )[1]
-        mock_erp_id.return_value = iva_tax_id
+        sales_account = self.aa_obj.browse(self.cursor, self.uid, sales_account_id)
+        mock_erp_id.return_value = sales_account_id
         invoice_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, 'som_sync_openerp', 'invoice_0001'
         )[1]
@@ -771,7 +775,7 @@ class TestOdooSync(testing.OOTestCaseWithCursor):
             'invoice_line_ids': [{
                 'account_id': 2,
                 'extra_operations_erp': 1,
-                'name': 'Agrupaci\xc3\xb3 1635',
+                'name': 'Agrupaci\xc3\xb3 {}'.format(sales_account.code),
                 'price_unit': 1000.0,
                 'quantity': 1,
                 'quantity_erp': 1,

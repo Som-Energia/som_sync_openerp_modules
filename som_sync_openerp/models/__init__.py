@@ -4,7 +4,6 @@ from . import odoo_sync
 from . import odoo_sync_analytics
 from . import odoo_sync_model_config
 from . import account_account
-from . import account_analytic_default
 from . import account_invoice
 from . import account_invoice_line
 from . import account_journal

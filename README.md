@@ -135,27 +135,15 @@ load the new code. Wizard wording and its translations are maintained in
 ## Analytic defaults on synchronized journal entries
 
 For `only_moves`, an explicit move-line `analytic_account_id` takes precedence.
-Otherwise, export calls `account.analytic.default.account_get()` using the line's
-account, partner, product and accounting date, and the exporting user. The selected
+Otherwise, export calls `account_analytic_som`'s
+`account.move.line.get_default_analytic_account()` using the line's account,
+partner, product, accounting date, billed access tariff and exporting user. The selected
 `analytic_id` uses the existing static mapping for `only_moves`; a missing mapping
 fails synchronization. No matching rule, or a rule without `analytic_id`, leaves
 the exported line without an analytic account. The source line is never modified.
 
-For electricity invoice entries, **Analytic Defaults** also accepts an
-optional **Access Tariff** condition. It matches the tariff stored on the
-invoice, even if the contract's current tariff has changed. A matching tariff
-adds one point to the existing rule score; rules without a tariff remain
-eligible. Tariff-specific rules are excluded for other entries and outside
-`only_moves` export.
-
-Configure the rules for the relevant ledger accounts, and map the selected
-analytic accounts to Odoo in the `only_moves` profile:
-
-| Access tariff | Analytic account |
-| --- | --- |
-| 2.0TD | 010107-Vendes 2.0 |
-| 3.0TD | 010108-Vendes 3.0 |
-| 6.1TD | 010109-Vendes 6.1 |
+Configure tariff rules in `account_analytic_som`, then map the selected analytic
+accounts to Odoo in the `only_moves` profile.
 
 The `account_analytic_som` dependency supplies the shared matching behavior for
 all `account_get()` callers: an explicit `product_id=False` excludes
