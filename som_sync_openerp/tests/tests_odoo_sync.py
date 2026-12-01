@@ -5,6 +5,7 @@ import time
 
 import netsvc
 from destral import testing
+from osv import osv
 from ..models import odoo_sync, payment_order
 from som_sync_openerp.models.odoo_exceptions import (
     CreationNotSupportedException, ERPObjectNotExistsException, ForeingKeyNotAvailable
@@ -351,6 +352,10 @@ class TestOdooSync(testing.OOTestCaseWithCursor):
             self.cursor, self.uid, 'account.fiscal.position', afp_id, param_odoo_id, context={}
         )
         self.assertEqual(odoo_id, param_odoo_id)
+        odoo_id = self.sync_obj.get_or_create_static_odoo_id(
+            self.cursor, self.uid, 'account.fiscal.position', afp_id, False, context={}
+        )
+        self.assertEqual(odoo_id, param_odoo_id)
 
         os_ids = self.sync_obj.search(self.cursor, self.uid, [
             ('model.model', '=', 'account.fiscal.position'),
@@ -359,6 +364,40 @@ class TestOdooSync(testing.OOTestCaseWithCursor):
         self.assertEqual(len(os_ids), 1)
         os_record = self.sync_obj.browse(self.cursor, self.uid, os_ids[0])
         self.assertEqual(os_record.odoo_id, param_odoo_id)
+
+    def test_analytic_accounts_are_registered_as_static_models(self):
+        self.assertIn('account.analytic.account', odoo_sync.STATIC_MODELS)
+        self.assertTrue(self.sync_obj.sync_model_enabled_amplified(
+            self.cursor, self.uid, 'account.analytic.account')[0])
+
+    def test_analytic_account_static_sync_uses_saved_mapping_only(self):
+        analytic_obj = self.openerp.pool.get('account.analytic.account')
+        account_id = analytic_obj.create(self.cursor, self.uid, {
+            'name': 'Static analytic account',
+            'code': '010101',
+            'company_id': self.openerp.pool.get('res.users').browse(
+                self.cursor, self.uid, self.uid).company_id.id,
+            'type': 'normal',
+            'state': 'open',
+        })
+        with mock.patch.object(
+                odoo_sync.OdooSync, 'get_or_create_static_odoo_id',
+                return_value=777) as get_static_mapping, \
+                mock.patch.object(
+                    odoo_sync.OdooSync, 'create_odoo_record') as create_remote, \
+                mock.patch.object(odoo_sync.requests, 'get') as get_remote, \
+                mock.patch.object(odoo_sync.requests, 'post') as post_remote, \
+                mock.patch.object(odoo_sync.requests, 'patch') as patch_remote:
+            result = self.sync_obj.syncronize_sync(
+                self.cursor, self.uid, 'account.analytic.account', 'sync',
+                account_id, context={'is_static': True, 'odoo_id': 777})
+
+        self.assertEqual(result, (777, account_id))
+        get_static_mapping.assert_called_once()
+        self.assertFalse(create_remote.called)
+        self.assertFalse(get_remote.called)
+        self.assertFalse(post_remote.called)
+        self.assertFalse(patch_remote.called)
 
     def test__get_or_create_static_odoo_id__existing_update(self):
         afp_obj = self.openerp.pool.get("account.fiscal.position")
@@ -399,10 +438,80 @@ class TestOdooSync(testing.OOTestCaseWithCursor):
         )
         self.assertEqual(odoo_id, param_odoo_id)
 
-        odoo_id = self.sync_obj.get_or_create_static_odoo_id(
-            self.cursor, self.uid, 'account.fiscal.position', afp_id, False, context={}
+    def test__get_or_create_static_odoo_id__enforces_static_state(self):
+        afp_obj = self.openerp.pool.get("account.fiscal.position")
+        afp_id = afp_obj.create(
+            self.cursor, self.uid, {'name': 'Test Static AFP'}, context={})
+        self.sync_obj.get_or_create_static_odoo_id(
+            self.cursor, self.uid, 'account.fiscal.position', afp_id, 123,
+            context={})
+        sync_ids = self.sync_obj.search(self.cursor, self.uid, [
+            ('model.model', '=', 'account.fiscal.position'),
+            ('res_id', '=', afp_id),
+        ])
+        self.sync_obj.write(
+            self.cursor, self.uid, sync_ids, {'sync_state': 'draft'})
+
+        self.assertEqual(
+            self.sync_obj.get_or_create_static_odoo_id(
+                self.cursor, self.uid, 'account.fiscal.position', afp_id, 123,
+                context={}),
+            123)
+        self.assertEqual(
+            self.sync_obj.read(
+                self.cursor, self.uid, sync_ids[0], ['sync_state'])['sync_state'],
+            'static')
+
+    def test__get_analytic_account_odoo_id__uses_exact_identity_endpoint(self):
+        response = mock.Mock()
+        response.status_code = 200
+        response.json.return_value = {
+            'success': True,
+            'data': {
+                'odoo_id': 801,
+                'reference': '010101',
+                'company_id': 42,
+                'plan_id': 12,
+                'company_name': 'Som Energia SCCL Assentaments',
+                'plan_name': 'Project',
+            },
+        }
+        with mock.patch.object(
+                odoo_sync.OdooSync, '_get_conn_params',
+                return_value=('https://odoo.test/api/v1/', 'api-key')), \
+                mock.patch.object(odoo_sync.requests, 'get', return_value=response) as get:
+            result = self.sync_obj.get_analytic_account_odoo_id(
+                self.cursor, self.uid, '010101', 42, 12,
+                'Som Energia SCCL Assentaments', 'Project')
+
+        self.assertEqual(result, 801)
+        get.assert_called_once_with(
+            'https://odoo.test/api/v1/analytic_accounts',
+            params={
+                'reference': '010101',
+                'company_id': 42,
+                'plan_id': 12,
+            },
+            headers={'X-API-Key': 'api-key', 'Accept': 'application/json'},
+            timeout=30,
         )
-        self.assertEqual(odoo_id, param_odoo_id)
+
+    def test__get_analytic_account_odoo_id__raises_on_ambiguous_identity(self):
+        response = mock.Mock()
+        response.status_code = 409
+        response.json.return_value = {
+            'success': False,
+            'error_code': 'AMBIGUOUS_RECORD',
+            'message': 'Multiple records match the provided identity',
+        }
+        with mock.patch.object(
+                odoo_sync.OdooSync, '_get_conn_params',
+                return_value=('https://odoo.test/api/v1/', 'api-key')), \
+                mock.patch.object(odoo_sync.requests, 'get', return_value=response):
+            with self.assertRaises(osv.except_osv):
+                self.sync_obj.get_analytic_account_odoo_id(
+                    self.cursor, self.uid, '010101', 42, 12,
+                    'Som Energia SCCL Assentaments', 'Project')
 
     def test__sync_model_enabled_amplified__setting_ok(self):
         sync_model_config_obj = self.openerp.pool.get('odoo.sync.model.config')
@@ -599,6 +708,9 @@ class TestOdooSync(testing.OOTestCaseWithCursor):
         address_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, 'base', 'res_partner_address_8'
         )[1]
+        address = self.openerp.pool.get('res.partner.address').browse(
+            self.cursor, self.uid, address_id
+        )
 
         vals = self.sync_obj.get_model_vals_to_sync(
             self.cursor, self.uid, 'res.partner.address', address_id
@@ -606,10 +718,11 @@ class TestOdooSync(testing.OOTestCaseWithCursor):
 
         self.assertEqual(self.sync_obj.common_sync_model_create_update.call_count, 0)
         mock_partner_odoo_id.assert_called_once_with(
-            mock.ANY, self.uid, 'res.partner', 3, return_status=True)
+            mock.ANY, self.uid, 'res.partner', 3, return_status=True,
+            context={'from_fk_sync': True})
         mock_update_odoo_id.assert_called_once_with(
             mock.ANY, self.uid, 'res.partner', 3, 3,
-            context={'sync_state': 'synced', 'update_last_sync': True})
+            context={'sync_state': 'synced', 'update_last_sync': True, 'from_fk_sync': True})
         expected_vals = {
             'city': u'Wavre',
             'email': '',
@@ -619,7 +732,7 @@ class TestOdooSync(testing.OOTestCaseWithCursor):
             'lang': 'es_ES',
             'name': u'Sylvie Lelitre',
             'parent_id': 3,
-            'phone': u'555123456',
+            'phone': address.phone,
             'pnt_erp_id': 10,
             'state_id': None,
             'street': u'69 rue de Chimay',
@@ -639,10 +752,11 @@ class TestOdooSync(testing.OOTestCaseWithCursor):
         mock_syncronize_sync.return_value = (2, 2)
         mock_local_partner_odoo_id.return_value = False
         mock_partner_odoo_id.return_value = (2, True)
-        iva_tax_id = self.imd_obj.get_object_reference(
-            self.cursor, self.uid, "som_sync_openerp", "account_tax_iva"
+        sales_account_id = self.imd_obj.get_object_reference(
+            self.cursor, self.uid, 'account', 'a_sale'
         )[1]
-        mock_erp_id.return_value = iva_tax_id
+        sales_account = self.aa_obj.browse(self.cursor, self.uid, sales_account_id)
+        mock_erp_id.return_value = sales_account_id
         invoice_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, 'som_sync_openerp', 'invoice_0001'
         )[1]
@@ -661,7 +775,7 @@ class TestOdooSync(testing.OOTestCaseWithCursor):
             'invoice_line_ids': [{
                 'account_id': 2,
                 'extra_operations_erp': 1,
-                'name': 'Agrupaci\xc3\xb3 1635',
+                'name': 'Agrupaci\xc3\xb3 {}'.format(sales_account.code),
                 'price_unit': 1000.0,
                 'quantity': 1,
                 'quantity_erp': 1,
@@ -677,10 +791,11 @@ class TestOdooSync(testing.OOTestCaseWithCursor):
         self.assertEqual(vals, expected_vals)
         partner_id = self.ai_obj.browse(self.cursor, self.uid, invoice_id).partner_id.id
         mock_partner_odoo_id.assert_called_once_with(
-            mock.ANY, self.uid, 'res.partner', partner_id, return_status=True)
+            mock.ANY, self.uid, 'res.partner', partner_id, return_status=True,
+            context={'from_fk_sync': True})
         mock_update_odoo_id.assert_called_once_with(
             mock.ANY, self.uid, 'res.partner', partner_id, 2,
-            context={'sync_state': 'synced', 'update_last_sync': True})
+            context={'sync_state': 'synced', 'update_last_sync': True, 'from_fk_sync': True})
         partner_sync_call = mock.call(
             mock.ANY, self.uid, 'res.partner', 'sync', partner_id, {'from_fk_sync': True})
         self.assertNotIn(partner_sync_call, mock_syncronize_sync.call_args_list)
@@ -711,7 +826,8 @@ class TestOdooSync(testing.OOTestCaseWithCursor):
 
         self.assertEqual(vals['partner_id'], 2)
         mock_partner_odoo_id.assert_called_once_with(
-            mock.ANY, self.uid, 'res.partner', partner_id, return_status=True)
+            mock.ANY, self.uid, 'res.partner', partner_id, return_status=True,
+            context={'from_fk_sync': True})
         mock_update_odoo_id.assert_not_called()
         mock_syncronize_sync.assert_any_call(
             mock.ANY, self.uid, 'res.partner', 'sync', partner_id, {'from_fk_sync': True})
@@ -727,9 +843,10 @@ class TestOdooSync(testing.OOTestCaseWithCursor):
         odoo_id = self.sync_obj.get_partner_odoo_id_by_erp_id(self.cursor, self.uid, 1)
 
         self.assertEqual(odoo_id, 2)
-        mock_local_odoo_id.assert_called_once_with(mock.ANY, self.uid, 'res.partner', 1)
+        mock_local_odoo_id.assert_called_once_with(
+            mock.ANY, self.uid, 'res.partner', 1, context=None)
         mock_remote_odoo_id.assert_called_once_with(
-            mock.ANY, self.uid, 'res.partner', 1, return_status=True)
+            mock.ANY, self.uid, 'res.partner', 1, return_status=True, context=None)
         mock_update_odoo_id.assert_not_called()
 
     @mock.patch.object(odoo_sync.OdooSync, "update_odoo_id")
@@ -1154,7 +1271,7 @@ class TestOdooSync(testing.OOTestCaseWithCursor):
         self.assertEqual(odoo_id, 555)
         self.assertEqual(erp_id, account_id)
         mock_get_odoo_id_by_erp_id.assert_called_once_with(
-            mock.ANY, self.uid, 'account.account', account_id
+            mock.ANY, self.uid, 'account.account', account_id, context={'from_fk_sync': True}
         )
         mock_exists_in_odoo.assert_not_called()
         mock_get_model_vals_to_sync.assert_not_called()
@@ -1231,6 +1348,94 @@ class TestOdooSync(testing.OOTestCaseWithCursor):
         mock_update_odoo_id.assert_called_once_with(
             mock.ANY, self.uid, 'account.account', account_id, 83513, context=mock.ANY
         )
+
+    def _excluded_account_id(self):
+        account_id = self.imd_obj.get_object_reference(
+            self.cursor, self.uid, 'account', 'account_unpaid'
+        )[1]
+        self.aa_obj.write(self.cursor, self.uid, account_id, {
+            'code': '500000001',
+            'odoo_account_code': False,
+        })
+        return account_id
+
+    @mock.patch.object(odoo_sync.OdooSync, '_get_conn_params')
+    @mock.patch.object(odoo_sync.OdooSync, 'update_odoo_id')
+    @mock.patch.object(odoo_sync.OdooSync, 'get_odoo_id_by_erp_id')
+    @mock.patch.object(odoo_sync.OdooSync, 'sync_model_enabled_amplified',
+                       return_value=(True, True, False))
+    def test_excluded_account__direct_sync_has_no_side_effects(
+            self, enabled, local_mapping, update_odoo_id, connection):
+        account_id = self._excluded_account_id()
+
+        for action in ('create', 'sync'):
+            self.assertEqual(self.sync_obj.syncronize_sync(
+                self.cursor, self.uid, 'account.account', action, account_id
+            ), (False, False))
+
+        local_mapping.assert_not_called()
+        update_odoo_id.assert_not_called()
+        connection.assert_not_called()
+
+    @mock.patch.object(odoo_sync.OdooSync, '_get_conn_params')
+    @mock.patch.object(odoo_sync.OdooSync, 'update_odoo_id')
+    @mock.patch.object(odoo_sync.OdooSync, 'sync_model_enabled_amplified',
+                       return_value=(True, True, False))
+    def test_excluded_account__fk_only_reuses_manual_local_mapping(
+            self, enabled, update_odoo_id, connection):
+        account_id = self._excluded_account_id()
+        model_id = self.openerp.pool.get('ir.model').search(
+            self.cursor, self.uid, [('model', '=', 'account.account')], limit=1
+        )[0]
+        self.assertEqual(self.sync_obj.syncronize_sync(
+            self.cursor, self.uid, 'account.account', 'sync', account_id,
+            context={'from_fk_sync': True}
+        ), (False, account_id))
+        self.assertFalse(self.sync_obj.search(self.cursor, self.uid, [
+            ('model', '=', model_id), ('res_id', '=', account_id),
+        ]))
+
+        sync_id = self.sync_obj.create(self.cursor, self.uid, {
+            'model': model_id, 'res_id': account_id,
+            'odoo_id': 83513, 'sync_state': 'synced',
+        })
+        fields = ['odoo_id', 'sync_state', 'odoo_last_sync_at', 'odoo_last_update_result']
+        before = self.sync_obj.read(self.cursor, self.uid, sync_id, fields)
+
+        self.assertEqual(self.sync_obj.syncronize_sync(
+            self.cursor, self.uid, 'account.account', 'sync', account_id,
+            context={'from_fk_sync': True}
+        ), (83513, account_id))
+        self.assertEqual(self.sync_obj.read(self.cursor, self.uid, sync_id, fields), before)
+        update_odoo_id.assert_not_called()
+        connection.assert_not_called()
+
+    @mock.patch.object(odoo_sync.OdooSync, '_get_conn_params')
+    @mock.patch.object(odoo_sync.OdooSync, 'sync_model_enabled_amplified',
+                       return_value=(True, True, False))
+    def test_excluded_account__missing_mapping_errors_on_dependent_object(
+            self, enabled, connection):
+        account_id = self._excluded_account_id()
+        line_obj = self.openerp.pool.get('account.invoice.line')
+        line_id = line_obj.search(self.cursor, self.uid, [], limit=1)[0]
+        line_obj.write(self.cursor, self.uid, [line_id], {'account_id': account_id})
+
+        self.sync_obj.syncronize_sync(
+            self.cursor, self.uid, 'account.invoice.line', 'sync', line_id
+        )
+
+        sync_id = self.sync_obj.search(self.cursor, self.uid, [
+            ('model.model', '=', 'account.invoice.line'), ('res_id', '=', line_id),
+        ])[0]
+        sync = self.sync_obj.read(
+            self.cursor, self.uid, sync_id, ['sync_state', 'odoo_last_update_result']
+        )
+        self.assertEqual(sync['sync_state'], 'error')
+        self.assertIn('account.account,{}'.format(account_id), sync['odoo_last_update_result'])
+        self.assertFalse(self.sync_obj.search(self.cursor, self.uid, [
+            ('model.model', '=', 'account.account'), ('res_id', '=', account_id),
+        ]))
+        connection.assert_not_called()
 
     @mock.patch('som_sync_openerp.models.payment_order.PaymentOrder.get_sync_state_on_creation')
     @mock.patch.object(odoo_sync.OdooSync, "update_odoo_id")

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 from destral import testing
+from osv import osv
 from osv.orm import FieldsValidationException
 import mock
 
@@ -18,6 +19,52 @@ class TestAccountAccount(testing.OOTestCaseWithCursor):
         return self.imd_obj.get_object_reference(
             self.cursor, self.uid, 'account', 'account_unpaid'
         )[1]
+
+    def _link_account_to_odoo(self, account_id):
+        model_id = self.openerp.pool.get('ir.model').search(
+            self.cursor, self.uid, [('model', '=', 'account.account')], limit=1
+        )[0]
+        self.sync_obj.create(self.cursor, self.uid, {
+            'model': model_id,
+            'res_id': account_id,
+            'sync_state': 'synced',
+        })
+
+    def test_write__odoo_account_code_cannot_change_when_linked(self):
+        account_id = self._account_id()
+        self.account_obj.write(self.cursor, self.uid, [account_id], {
+            'odoo_account_code': '700000001',
+        })
+        self._link_account_to_odoo(account_id)
+
+        self.assertRaises(
+            osv.except_osv, self.account_obj.write,
+            self.cursor, self.uid, [account_id], {
+                'odoo_account_code': '700000002',
+            }
+        )
+
+    def test_write__same_odoo_account_code_is_allowed_when_linked(self):
+        account_id = self._account_id()
+        self.account_obj.write(self.cursor, self.uid, [account_id], {
+            'odoo_account_code': '700000001',
+        })
+        self._link_account_to_odoo(account_id)
+
+        result = self.account_obj.write(self.cursor, self.uid, [account_id], {
+            'odoo_account_code': '700000001',
+        })
+
+        self.assertTrue(result)
+
+    def test_write__odoo_account_code_can_change_when_not_linked(self):
+        account_id = self._account_id()
+
+        result = self.account_obj.write(self.cursor, self.uid, [account_id], {
+            'odoo_account_code': '700000001',
+        })
+
+        self.assertTrue(result)
 
     def test_get_endpoint_suffix__uses_explicit_odoo_account_code(self):
         account_id = self._account_id()
@@ -140,6 +187,99 @@ class TestAccountAccount(testing.OOTestCaseWithCursor):
         self.assertTrue(result)
 
     @mock.patch.object(odoo_sync.OdooSync, 'common_sync_model_create_update')
+    def test_create__group_5_does_not_start_sync(self, mock_sync):
+        account_type_id = self.imd_obj.get_object_reference(
+            self.cursor, self.uid, 'som_sync_openerp', 'financieras'
+        )[1]
+        for code in ('500000001', '599999999'):
+            account_id = self.account_obj.create(self.cursor, self.uid, {
+                'name': 'Excluded account',
+                'code': code,
+                'type': 'other',
+                'user_type': account_type_id,
+            })
+
+            self.assertTrue(account_id)
+            self.assertFalse(self.sync_obj.search(self.cursor, self.uid, [
+                ('model.model', '=', 'account.account'),
+                ('res_id', '=', account_id),
+            ]))
+        mock_sync.assert_not_called()
+
+    @mock.patch.object(odoo_sync.OdooSync, 'common_sync_model_create_update')
+    def test_create__non_excluded_group_starts_sync(self, mock_sync):
+        account_type_id = self.imd_obj.get_object_reference(
+            self.cursor, self.uid, 'som_sync_openerp', 'financieras'
+        )[1]
+        account_id = self.account_obj.create(self.cursor, self.uid, {
+            'name': 'Synchronized account',
+            'code': '700000002',
+            'type': 'other',
+            'user_type': account_type_id,
+        })
+
+        mock_sync.assert_called_once_with(
+            self.cursor, self.uid, 'account.account', 'create', account_id, context={}
+        )
+
+    def test_is_sync_excluded__uses_erp_group_not_odoo_account_code(self):
+        account_id = self._account_id()
+        self.account_obj.write(self.cursor, self.uid, [account_id], {
+            'code': '400000000001',
+            'odoo_account_code': '500000001',
+        })
+        self.assertFalse(self.account_obj.is_sync_excluded(
+            self.cursor, self.uid, account_id
+        ))
+        self.account_obj.write(self.cursor, self.uid, [account_id], {
+            'code': '500000000001', 'odoo_account_code': '200000001',
+        })
+        self.assertTrue(self.account_obj.is_sync_excluded(
+            self.cursor, self.uid, account_id
+        ))
+
+    def test_is_sync_excluded__legacy_configuration_is_ignored(self):
+        account_id = self._account_id()
+        config_obj = self.openerp.pool.get('res.config')
+        for value in ('', False, 'False', '   ', '2,4', '5'):
+            config_obj.set(self.cursor, self.uid, 'odoo_sync_excluded_account_groups', value)
+            for code in ('200000001', '500000001', '400000001'):
+                self.account_obj.write(self.cursor, self.uid, [account_id], {'code': code})
+                self.assertEqual(self.account_obj.is_sync_excluded(
+                    self.cursor, self.uid, account_id
+                ), code.startswith('5'))
+
+    def test_is_sync_excluded__requires_no_configuration(self):
+        config_obj = self.openerp.pool.get('res.config')
+        config_ids = config_obj.search(self.cursor, self.uid, [
+            ('name', '=', 'odoo_sync_excluded_account_groups'),
+        ])
+        config_obj.unlink(self.cursor, self.uid, config_ids)
+        account_id = self._account_id()
+        for code in ('200000001', '500000001', '400000001'):
+            self.account_obj.write(self.cursor, self.uid, [account_id], {'code': code})
+            self.assertEqual(self.account_obj.is_sync_excluded(
+                self.cursor, self.uid, account_id
+            ), code.startswith('5'))
+
+    @mock.patch.object(odoo_sync.OdooSync, 'common_sync_model_create_update')
+    def test_create__groups_2_and_4_still_start_sync(self, mock_sync):
+        account_type_id = self.imd_obj.get_object_reference(
+            self.cursor, self.uid, 'som_sync_openerp', 'financieras'
+        )[1]
+        for index, code in enumerate(('200000000', '400000000')):
+            account_id = self.account_obj.create(self.cursor, self.uid, {
+                'name': 'Non-excluded account',
+                'code': code,
+                'type': 'other',
+                'user_type': account_type_id,
+            })
+            self.assertEqual(mock_sync.call_count, index + 1)
+            mock_sync.assert_called_with(
+                self.cursor, self.uid, 'account.account', 'create', account_id, context={}
+            )
+
+    @mock.patch.object(odoo_sync.OdooSync, 'common_sync_model_create_update')
     def test_ensure_demo_account_iva__reuses_existing_account(self, mock_sync):
         before_count = len(self.account_obj.search(
             self.cursor, self.uid, [('code', '=', '475600'), ('company_id', '=', 1)]
@@ -165,7 +305,13 @@ class TestAccountAccount(testing.OOTestCaseWithCursor):
             self.cursor, self.uid, 'som_sync_openerp', 'account_account_iva'
         )
         self.imd_obj.unlink(self.cursor, self.uid, [imd_id])
-        self.account_obj.unlink(self.cursor, self.uid, [account_id])
+        self.imd_obj.get_object_reference.clear_cache(
+            self.cursor.dbname, self.uid, 'som_sync_openerp', 'account_account_iva'
+        )
+        # The electricity demo chart can reference the original account from taxes.
+        self.account_obj.write(
+            self.cursor, self.uid, [account_id], {'code': '475600-test-original'}
+        )
 
         ensured_id = self.account_obj.ensure_demo_account_iva(
             self.cursor, self.uid, odoo_account_code='000475600', context={}
@@ -185,6 +331,7 @@ class TestAccountAccount(testing.OOTestCaseWithCursor):
         )
 
         self.assertEqual(xml_account_id, ensured_id)
+        self.assertNotEqual(account_id, ensured_id)
         self.assertEqual(account['name'], 'Compte IVA per linia IESE')
         self.assertEqual(account['code'], '475600')
         self.assertEqual(account['odoo_account_code'], '000475600')
