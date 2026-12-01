@@ -1,6 +1,7 @@
 #  -*- coding: utf-8 -*-
 from osv import osv
 from service.security import Sudo
+from tools.translate import _
 import json
 import logging
 
@@ -275,8 +276,8 @@ class AccountInvoice(osv.osv):
                 cr, uid, self._name, non_draft_ids, context=context)
             if synced_ids:
                 raise osv.except_osv(
-                    'Invalid operation',
-                    'A synchronized invoice cannot be reverted to draft.')
+                    _('Invalid operation'),
+                    _('A synchronized invoice cannot be reverted to draft.'))
         inv_states = {}
         if 'state' in vals and vals['state'] == 'open':
             for _id in ids:

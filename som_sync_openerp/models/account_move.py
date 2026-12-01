@@ -5,6 +5,7 @@ from time import time
 
 from osv import osv
 from service.security import Sudo
+from tools.translate import _
 from base_extended_som.utils import is_dry_run
 
 
@@ -295,8 +296,8 @@ class AccountMove(osv.osv):
                 cr, uid, self._name, non_draft_ids, context=context)
             if synced_ids:
                 raise osv.except_osv(
-                    'Invalid operation',
-                    'A synchronized journal entry cannot be reverted to draft.')
+                    _('Invalid operation'),
+                    _('A synchronized journal entry cannot be reverted to draft.'))
 
         res = super(AccountMove, self).write(cr, uid, ids, vals, context=context)
 
