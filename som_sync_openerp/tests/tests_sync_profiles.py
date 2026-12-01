@@ -958,3 +958,23 @@ class TestSyncProfiles(testing.OOTestCaseWithCursor):
                                             ['sync_profile'])['sync_profile'], profile)
             values = self.sync.read(self.cursor, self.uid, sync_id, ['odoo_id', 'sync_state'])
             self.assertEqual(values, {'id': sync_id, 'odoo_id': remote_id, 'sync_state': 'error'})
+
+    def test_synced_draft_translation_migration_loads_catalan_catalog(self):
+        path = os.path.join(
+            os.path.dirname(__file__), '..', 'migrations', '5.0.25.5.0',
+            'post-0015_add_synced_draft_translations.py')
+        migration = imp.load_source('synced_draft_translations_migration', path)
+        translations = self.openerp.pool.get('ir.translation')
+        with mock.patch.object(migration, 'config', mock.Mock(updating_all=False)):
+            for _ in range(2):
+                migration.up(self.cursor, '0.1')
+
+        for source, value in (
+                ('A synchronized invoice cannot be reverted to draft.',
+                 'No es pot tornar a posar en esborrany una factura sincronitzada.'),
+                ('A synchronized journal entry cannot be reverted to draft.',
+                 'No es pot tornar a posar en esborrany un assentament sincronitzat.')):
+            translation_ids = translations.search(self.cursor, self.uid, [
+                ('lang', '=', 'ca_ES'), ('src', '=', source), ('value', '=', value),
+            ])
+            self.assertEqual(len(translation_ids), 1)
