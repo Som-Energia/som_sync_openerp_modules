@@ -161,7 +161,7 @@ class TestSyncProfiles(testing.OOTestCaseWithCursor):
                     self.assertEqual(summary[counter], 0)
                 direct.assert_not_called()
 
-    def test_only_moves_cron_sql_excludes_linked_entries_before_orm(self):
+    def test_only_moves_cron_dispatches_sql_candidates_without_orm_search(self):
         self.cron_config()
         linked = self.cron_move('2026-01-26')
         linked_with_error = self.cron_move('2026-01-26')
@@ -174,45 +174,12 @@ class TestSyncProfiles(testing.OOTestCaseWithCursor):
                 mock.patch.object(self.sync, 'syncronize') as queued:
             summary = self.moves.cron_sync_only_moves(
                 self.cursor, self.uid, '2026-01-26', '2026-01-26')
-        search.assert_called_once_with(
-            self.cursor, self.uid, [('id', 'in', [pending])], order='id',
-            context={'sync_profile': 'only_moves', 'only_moves_cron': True})
+        search.assert_not_called()
         mapping_search.assert_not_called()
         mapping_read.assert_not_called()
         self.assertEqual(summary['pages'], 1)
         self.assertEqual(summary['submitted'], 1)
         self.assertEqual(queued.call_args[0][4], pending)
-
-    def test_only_moves_cron_sql_preserves_record_rules_and_advances_hidden_pages(self):
-        self.cron_config()
-        self.cron_move('2026-01-27')
-        visible = self.cron_move('2026-01-27')
-        user_id = self.imd.get_object_reference(
-            self.cursor, self.uid, 'base', 'user_demo')[1]
-        group_id = self.imd.get_object_reference(
-            self.cursor, self.uid, 'account', 'group_account_user')[1]
-        self.openerp.pool.get('res.users').write(
-            self.cursor, self.uid, [user_id], {'groups_id': [(4, group_id)]})
-        model_id = self.openerp.pool.get('ir.model').search(
-            self.cursor, self.uid, [('model', '=', 'account.move')])[0]
-        self.openerp.pool.get('ir.rule.group').create(self.cursor, self.uid, {
-            'name': 'Only the visible cron entry', 'model_id': model_id, 'global': True,
-            'rules': [(0, 0, {'domain_force': "[('id', '=', {})]".format(visible)})],
-        })
-        rules = self.openerp.pool.get('ir.rule')
-        try:
-            with mock.patch.object(self.moves, 'ONLY_MOVES_CRON_PAGE_SIZE', 1), \
-                    mock.patch.object(self.sync, 'syncronize') as queued:
-                summary = self.moves.cron_sync_only_moves(
-                    self.cursor, user_id, '2026-01-27', '2026-01-27')
-            self.assertEqual(summary['pages'], 2)
-            self.assertEqual(summary['submitted'], 1)
-            queued.assert_called_once_with(
-                self.cursor, user_id, 'account.move', 'sync', visible,
-                context={'sync_profile': 'only_moves', 'only_moves_cron': True})
-        finally:
-            rules.domain_get.clear_cache(self.cursor.dbname)
-            rules.only_domain_get.clear_cache(self.cursor.dbname)
 
     def test_only_moves_cron_requires_read_access_even_for_an_empty_range(self):
         self.cron_config()

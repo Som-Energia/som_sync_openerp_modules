@@ -248,18 +248,14 @@ class AccountMove(osv.osv):
                 candidate_ids = [row[0] for row in cr.fetchall()]
                 if not candidate_ids:
                     break
-                # Advance over the SQL page even when record rules hide all its entries.
                 last_id = candidate_ids[-1]
-                pending_ids = self.search(
-                    cr, uid, [('id', 'in', candidate_ids)], order='id', context=cron_context)
                 summary['pages'] += 1
                 _logger.info(
                     'only_moves cron page=%s last_id=%s candidates=%s submitted_so_far=%s',
-                    summary['pages'], last_id, len(pending_ids), summary['submitted'])
-                if pending_ids:
-                    sync.common_sync_model_create_update(
-                        cr, uid, self._name, 'sync', pending_ids, context=cron_context)
-                    summary['submitted'] += len(pending_ids)
+                    summary['pages'], last_id, len(candidate_ids), summary['submitted'])
+                sync.common_sync_model_create_update(
+                    cr, uid, self._name, 'sync', candidate_ids, context=cron_context)
+                summary['submitted'] += len(candidate_ids)
 
         summary['elapsed_seconds'] = round(time() - started_at, 3)
         _logger.info(
