@@ -269,12 +269,11 @@ These are alternative calls; each performs a real load. No scheduled action is
 enabled automatically by this feature. Before scheduling, configure the dedicated
 key, receiver prerequisites and journal/group-5 mappings described above.
 
-The function uses a parameterized SQL `NOT EXISTS` query to select posted entries
-without a positive `only_moves` Odoo ID, in pages of up to 1,000 candidates ordered
-by ID. Already linked entries are filtered inside the database rather than loaded
-into Python. The ORM then applies read access and record rules to each candidate
-page before dispatch with `sync_profile='only_moves'` and `only_moves_cron=True`.
-The cursor advances even when an entire page is hidden by record rules.
+The function checks model-level read access, then uses a parameterized SQL
+`NOT EXISTS` query to select posted entries without a positive `only_moves` Odoo
+ID, in pages of up to 1,000 candidates ordered by ID. Every candidate page is
+passed directly to the dispatcher with `sync_profile='only_moves'` and
+`only_moves_cron=True`. Candidate selection does not apply ORM record rules.
 The dispatcher requires nonempty, valid move lines. An existing
 `odoo.sync.model.config` for `account.move`
 is required; `async_enabled` controls queueing and `auto_sync` need not be enabled.
@@ -301,7 +300,7 @@ returned dictionary there instead. An illustrative result is:
 |---|---|
 | `date_to` | Inclusive upper bound, or `False` when omitted (XML-RPC compatible). |
 | `status` | `completed`: selection/dispatch finished; `dry_run`: no selection or dispatch; `disabled`: the model has no sync configuration. |
-| `pages` | Number of nonempty SQL candidate pages, before ORM access filtering. Already linked entries do not occupy these pages. |
+| `pages` | Number of nonempty SQL candidate pages. Already linked entries do not occupy these pages. |
 | `submitted` | Unlinked candidates passed to the dispatcher, **not** confirmed queued jobs or successful exports. |
 | `elapsed_seconds` | Time spent in this call, including dispatch; excludes subsequent background execution. |
 
