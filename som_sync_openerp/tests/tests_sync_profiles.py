@@ -340,6 +340,65 @@ class TestSyncProfiles(testing.OOTestCaseWithCursor):
         self.assertEqual(record.sync_state, 'synced')
         self.assertEqual(json.loads(record.odoo_last_sync_request), payload)
 
+    def retry_duplicate_only_moves_entry(self, lookup_status=200, **identity_overrides):
+        self.cron_config(asynchronous=False)
+        config = self.openerp.pool.get('res.config')
+        api_url = 'http://duplicate-test.invalid/api/'
+        config.set(self.cursor, self.uid, 'odoo_url_api', api_url)
+        config.set(self.cursor, self.uid, 'odoo_api_key_only_moves', 'duplicate-key')
+        move_id = self.cron_move()
+        created_at = '2026-01-01 10:00:00'
+        mapping_id = self.mapping(
+            'only_moves', model='account.move', erp_id=move_id, odoo_id=False,
+            odoo_created_at=created_at)
+        conflict = {
+            'success': False,
+            'error_code': 'DUPLICATE_KEY_VALUE',
+            'message': 'An entry with this ERP ID already exists.',
+        }
+        identity = dict(model='account.move', erp_id=move_id, company_id=45, odoo_id=401)
+        identity.update(identity_overrides)
+        payload = {'pnt_erp_id': move_id}
+        with mock.patch.object(self.sync, 'get_model_vals_to_sync', return_value=payload), \
+                mock.patch('som_sync_openerp.models.odoo_sync.requests.post') as post, \
+                mock.patch('som_sync_openerp.models.odoo_sync.requests.get') as get:
+            post.return_value.status_code = 409
+            post.return_value.text = json.dumps(conflict)
+            post.return_value.json.return_value = conflict
+            get.return_value.status_code = lookup_status
+            get.return_value.json.return_value = {'success': True, 'data': identity}
+
+            self.sync.retry_sync_record(self.cursor, self.uid, mapping_id)
+
+            post.assert_called_once()
+            self.assertEqual(post.call_args[0][0], api_url + 'entries')
+            self.assertEqual(post.call_args[1]['json'], payload)
+            get.assert_called_once_with(
+                api_url + 'entities/entry/{}'.format(move_id),
+                headers={'X-API-Key': 'duplicate-key', 'Accept': 'application/json'},
+                timeout=30)
+        return self.sync.browse(self.cursor, self.uid, mapping_id), conflict, created_at
+
+    def test_only_moves_duplicate_entry_recovers_matching_identity(self):
+        record, _, created_at = self.retry_duplicate_only_moves_entry()
+        self.assertEqual(record.odoo_id, 401)
+        self.assertEqual(record.sync_state, 'synced')
+        self.assertEqual(record.odoo_created_at, created_at)
+        self.assertEqual(
+            record.odoo_last_update_result, 'Recovered mapping to existing Odoo move.')
+
+    def test_only_moves_duplicate_entry_preserves_conflict_for_wrong_identity(self):
+        record, conflict, _ = self.retry_duplicate_only_moves_entry(erp_id=0)
+        self.assertFalse(record.odoo_id)
+        self.assertEqual(record.sync_state, 'error')
+        self.assertEqual(json.loads(record.odoo_last_update_result), conflict)
+
+    def test_only_moves_duplicate_entry_preserves_conflict_when_lookup_fails(self):
+        record, conflict, _ = self.retry_duplicate_only_moves_entry(lookup_status=503)
+        self.assertFalse(record.odoo_id)
+        self.assertEqual(record.sync_state, 'error')
+        self.assertEqual(json.loads(record.odoo_last_update_result), conflict)
+
     def test_same_erp_partner_has_independent_profiles(self):
         full = self.mapping('all_in', odoo_id=41)
         moves = self.mapping('only_moves', odoo_id=42)
