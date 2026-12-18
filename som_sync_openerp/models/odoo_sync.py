@@ -40,6 +40,7 @@ MAPPING_MODELS_ENTITIES = {
 # Mapping of models to entities used only to retrieve an Odoo ID by ERP ID.
 # OpenERP partner addresses are child res.partner records in Odoo.
 MAPPING_MODELS_GET_ENTITIES = dict(MAPPING_MODELS_ENTITIES)
+MAPPING_MODELS_GET_ENTITIES['account.move'] = 'entry'
 MAPPING_MODELS_GET_ENTITIES['res.partner.address'] = 'partner_address'
 
 SYNC_PROFILES = [('all_in', 'All in'), ('only_moves', 'Only moves'), ('shared', 'Shared')]
@@ -856,13 +857,16 @@ class OdooSync(osv.osv):
                     cursor, uid, model, erp_data, context=context)
                 if odoo_id:
                     erp_id = openerp_id
-                # msg is false when account.invoice already exist in Odoo
+                # A successful duplicate lookup does not report a new creation.
                 if msg:
                     msg_formated = self.format_response(msg)
                     sync_vals.update({
                         'odoo_last_update_result': msg_formated,
                         'update_odoo_created_sync': True,
                     })
+                elif odoo_id and model == 'account.move':
+                    sync_vals['odoo_last_update_result'] = (
+                        'Recovered mapping to existing Odoo move.')
                 sync_state = 'synced' if odoo_id else 'error'
                 if odoo_id and hasattr(rp_obj, 'get_sync_state_on_creation') and (
                         not sync_id or sync_state_before_retry == 'error'):
@@ -979,6 +983,21 @@ class OdooSync(osv.osv):
                         return odoo_id, False, url_base
                     else:
                         return False, response.text, url_base
+            elif (response.status_code == 409 and model == 'account.move'
+                  and post_sufix == 'entries' and self._get_profile(context) == 'only_moves'):
+                try:
+                    conflict = response.json()
+                except ValueError:
+                    return False, response.text, url_base
+                erp_id = data.get('pnt_erp_id')
+                if (erp_id and isinstance(conflict, dict)
+                        and conflict.get('success') is False
+                        and conflict.get('error_code') == 'DUPLICATE_KEY_VALUE'):
+                    odoo_id, _ = self.get_odoo_id_by_erp_id_from_odoo(
+                        cursor, uid, model, erp_id, return_status=True, context=context)
+                    if odoo_id:
+                        return odoo_id, False, url_base
+                return False, response.text, url_base
             else:
                 return False, response.text, url_base
         else:
@@ -1287,8 +1306,11 @@ class OdooSync(osv.osv):
             "X-API-Key": odoo_api_key,
             "Accept": "application/json",
         }
+        request_params = {'headers': headers}
+        if model == 'account.move':
+            request_params['timeout'] = 30
         try:
-            response = requests.get(url_base, headers=headers)
+            response = requests.get(url_base, **request_params)
         except requests.RequestException:
             if return_status:
                 return False, False
@@ -1300,8 +1322,21 @@ class OdooSync(osv.osv):
                 if return_status:
                     return False, False
                 raise
-            if data and 'success' in data and data.get('success', False):
-                odoo_id = data.get('data', {}).get('odoo_id', False)
+            if isinstance(data, dict) and data.get('success'):
+                record = data.get('data')
+                if not isinstance(record, dict):
+                    record = {}
+                odoo_id = record.get('odoo_id', False)
+                if model == 'account.move':
+                    # Older receivers looked up entries without a company filter.
+                    company_id = record.get('company_id')
+                    valid_identity = (
+                        record.get('model') == model and record.get('erp_id') == erp_id
+                        and type(company_id) in INTEGER_TYPES and company_id > 0
+                        and type(odoo_id) in INTEGER_TYPES and odoo_id > 0
+                    )
+                    if not valid_identity:
+                        odoo_id = False
                 if return_status:
                     return odoo_id, bool(odoo_id)
                 return odoo_id
