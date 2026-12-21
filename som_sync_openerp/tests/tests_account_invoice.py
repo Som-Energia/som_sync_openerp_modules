@@ -32,7 +32,7 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
         self.grouped_line_name = 'Agrupaci\xc3\xb3 {}'.format(sales_account.code)
 
     @mock.patch.object(odoo_sync.OdooSync, "common_sync_model_create_update")
-    def test_write_prevents_synced_invoice_from_returning_to_draft(self, mock_sync):
+    def test_synced_invoice_draft_reset_is_opt_in(self, mock_sync):
         invoice_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, "som_sync_openerp", "invoice_0001"
         )[1]
@@ -46,6 +46,15 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
             'sync_state': 'synced',
         })
 
+        self.ai_obj.write(self.cursor, self.uid, [invoice_id], {'state': 'draft'})
+        self.assertEqual(
+            self.ai_obj.read(self.cursor, self.uid, invoice_id, ['state'])['state'],
+            'draft',
+        )
+
+        self.ai_obj.write(self.cursor, self.uid, [invoice_id], {'state': 'open'})
+        self.openerp.pool.get('res.config').set(
+            self.cursor, self.uid, 'odoo_sync_block_synced_draft_reset', '1')
         with self.assertRaises(Exception) as error:
             self.ai_obj.write(self.cursor, self.uid, [invoice_id], {'state': 'draft'})
 
@@ -57,6 +66,8 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
 
     @mock.patch.object(odoo_sync.OdooSync, "common_sync_model_create_update")
     def test_write_prevents_cancelled_synced_invoice_from_returning_to_draft(self, mock_sync):
+        self.openerp.pool.get('res.config').set(
+            self.cursor, self.uid, 'odoo_sync_block_synced_draft_reset', '1')
         invoice_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, "som_sync_openerp", "invoice_0001"
         )[1]
@@ -86,6 +97,8 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
     @mock.patch('som_sync_openerp.models.odoo_sync.requests.post')
     def test_failed_retry_keeps_invoice_protected(
             self, mock_post, mock_vals, mock_enabled, mock_sync):
+        self.openerp.pool.get('res.config').set(
+            self.cursor, self.uid, 'odoo_sync_block_synced_draft_reset', '1')
         invoice_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, "som_sync_openerp", "invoice_0001"
         )[1]
@@ -118,6 +131,8 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
     @mock.patch.object(odoo_sync.OdooSync, "common_sync_model_create_update")
     def test_write_prevents_invoice_with_odoo_id_and_error_from_returning_to_draft(
             self, mock_sync):
+        self.openerp.pool.get('res.config').set(
+            self.cursor, self.uid, 'odoo_sync_block_synced_draft_reset', '1')
         invoice_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, "som_sync_openerp", "invoice_0001"
         )[1]
@@ -136,6 +151,8 @@ class TestAccountInvoice(testing.OOTestCaseWithCursor):
 
     @mock.patch.object(odoo_sync.OdooSync, "common_sync_model_create_update")
     def test_write_allows_invoice_without_odoo_id_after_failed_sync(self, mock_sync):
+        self.openerp.pool.get('res.config').set(
+            self.cursor, self.uid, 'odoo_sync_block_synced_draft_reset', '1')
         invoice_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, "som_sync_openerp", "invoice_0001"
         )[1]

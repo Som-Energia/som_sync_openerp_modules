@@ -13,6 +13,19 @@ odoo_url_api
 odoo_api_key
 ```
 
+### Blocking draft resets for synchronized records
+
+In the ERP's **Configuration variables** (`res.config`), create or edit
+`odoo_sync_block_synced_draft_reset`:
+
+- `1` blocks returning synchronized invoices and journal entries to draft,
+  including records that still have an Odoo link after a failed retry.
+- `0` or an absent setting preserves the standard ERP behavior.
+
+To disable the block after rollout, set the value to `0`. Subsequent requests
+use the new value without a restart or redeploy. Synchronization remains active,
+and changing the value does not reconcile differences between the ERP and Odoo.
+
 ## What it does
 
 *  This OpenERP module override methods create, write, unlink of modules ResPartner, AccountAccount, AccountJournal, AccountMove and AccountMoveLine.

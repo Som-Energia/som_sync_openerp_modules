@@ -100,6 +100,17 @@ class OdooSync(osv.osv):
     _name = "odoo.sync"
     _description = 'Syncronization manager'
 
+    def should_block_draft_reset(self, cursor, uid, model, ids, context=None):
+        config = self.pool.get('res.config')
+        enabled = config.get(cursor, uid, 'odoo_sync_block_synced_draft_reset', '0')
+        if enabled != '1':
+            return False
+
+        records = self.pool.get(model).read(cursor, uid, ids, ['state'], context=context)
+        non_draft_ids = [record['id'] for record in records if record['state'] != 'draft']
+        return bool(self.get_synced_record_ids(
+            cursor, uid, model, non_draft_ids, context=context))
+
     def get_synced_record_ids(self, cursor, uid, model, res_ids, context=None):
         """Return local IDs linked to Odoo or successfully synchronized.
 

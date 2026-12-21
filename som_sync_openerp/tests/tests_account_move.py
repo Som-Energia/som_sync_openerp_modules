@@ -366,7 +366,9 @@ class TestAccountMove(testing.OOTestCaseWithCursor):
             self.assertFalse(remote_request.called)
 
     @mock.patch.object(odoo_sync.OdooSync, "common_sync_model_create_update")
-    def test_write_prevents_synced_move_from_returning_to_draft(self, mock_sync):
+    def test_synced_move_draft_reset_block_can_be_disabled(self, mock_sync):
+        config = self.openerp.pool.get('res.config')
+        config.set(self.cursor, self.uid, 'odoo_sync_block_synced_draft_reset', '1')
         move_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, "som_sync_openerp", "account_move_001"
         )[1]
@@ -389,12 +391,21 @@ class TestAccountMove(testing.OOTestCaseWithCursor):
             'posted',
         )
 
+        config.set(self.cursor, self.uid, 'odoo_sync_block_synced_draft_reset', '0')
+        self.am_obj.write(self.cursor, self.uid, [move_id], {'state': 'draft'})
+        self.assertEqual(
+            self.am_obj.read(self.cursor, self.uid, move_id, ['state'])['state'],
+            'draft',
+        )
+
     @mock.patch.object(odoo_sync.OdooSync, "common_sync_model_create_update")
     @mock.patch.object(odoo_sync.OdooSync, "sync_model_enabled_amplified")
     @mock.patch.object(odoo_sync.OdooSync, "get_model_vals_to_sync")
     @mock.patch('som_sync_openerp.models.odoo_sync.requests.post')
     def test_failed_retry_keeps_move_protected(
             self, mock_post, mock_vals, mock_enabled, mock_sync):
+        self.openerp.pool.get('res.config').set(
+            self.cursor, self.uid, 'odoo_sync_block_synced_draft_reset', '1')
         move_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, "som_sync_openerp", "account_move_001"
         )[1]
@@ -427,6 +438,8 @@ class TestAccountMove(testing.OOTestCaseWithCursor):
     @mock.patch.object(odoo_sync.OdooSync, "common_sync_model_create_update")
     def test_write_prevents_move_with_odoo_id_and_error_from_returning_to_draft(
             self, mock_sync):
+        self.openerp.pool.get('res.config').set(
+            self.cursor, self.uid, 'odoo_sync_block_synced_draft_reset', '1')
         move_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, "som_sync_openerp", "account_move_001"
         )[1]
@@ -444,6 +457,8 @@ class TestAccountMove(testing.OOTestCaseWithCursor):
 
     @mock.patch.object(odoo_sync.OdooSync, "common_sync_model_create_update")
     def test_write_allows_move_without_odoo_id_after_failed_sync(self, mock_sync):
+        self.openerp.pool.get('res.config').set(
+            self.cursor, self.uid, 'odoo_sync_block_synced_draft_reset', '1')
         move_id = self.imd_obj.get_object_reference(
             self.cursor, self.uid, "som_sync_openerp", "account_move_001"
         )[1]

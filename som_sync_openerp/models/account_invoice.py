@@ -267,17 +267,12 @@ class AccountInvoice(osv.osv):
             context = {}
         if not isinstance(ids, list):
             ids = [ids]
-        if vals.get('state') == 'draft':
-            current_records = self.read(cr, uid, ids, ['state'], context=context)
-            non_draft_ids = [
-                record['id'] for record in current_records if record['state'] != 'draft'
-            ]
-            synced_ids = self.pool.get('odoo.sync').get_synced_record_ids(
-                cr, uid, self._name, non_draft_ids, context=context)
-            if synced_ids:
-                raise osv.except_osv(
-                    _('Invalid operation'),
-                    _('A synchronized invoice cannot be reverted to draft.'))
+        sync_obj = self.pool.get('odoo.sync')
+        if vals.get('state') == 'draft' and sync_obj.should_block_draft_reset(
+                cr, uid, self._name, ids, context=context):
+            raise osv.except_osv(
+                _('Invalid operation'),
+                _('A synchronized invoice cannot be reverted to draft.'))
         inv_states = {}
         if 'state' in vals and vals['state'] == 'open':
             for _id in ids:
@@ -285,7 +280,6 @@ class AccountInvoice(osv.osv):
 
         res = super(AccountInvoice, self).write(cr, uid, ids, vals, context=context)
 
-        sync_obj = self.pool.get('odoo.sync')
         if 'state' in vals and vals['state'] == 'open':
             for _id in ids:
                 if inv_states[_id] in ['draft']:
