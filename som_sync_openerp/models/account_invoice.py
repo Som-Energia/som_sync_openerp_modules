@@ -1,6 +1,7 @@
 #  -*- coding: utf-8 -*-
 from osv import osv
 from service.security import Sudo
+from tools.translate import _
 import json
 import logging
 
@@ -266,6 +267,12 @@ class AccountInvoice(osv.osv):
             context = {}
         if not isinstance(ids, list):
             ids = [ids]
+        sync_obj = self.pool.get('odoo.sync')
+        if vals.get('state') == 'draft' and sync_obj.should_block_draft_reset(
+                cr, uid, self._name, ids, context=context):
+            raise osv.except_osv(
+                _('Invalid operation'),
+                _('A synchronized invoice cannot be reverted to draft.'))
         inv_states = {}
         if 'state' in vals and vals['state'] == 'open':
             for _id in ids:
@@ -273,7 +280,6 @@ class AccountInvoice(osv.osv):
 
         res = super(AccountInvoice, self).write(cr, uid, ids, vals, context=context)
 
-        sync_obj = self.pool.get('odoo.sync')
         if 'state' in vals and vals['state'] == 'open':
             for _id in ids:
                 if inv_states[_id] in ['draft']:

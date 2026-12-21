@@ -5,6 +5,7 @@ from time import time
 
 from osv import osv
 from service.security import Sudo
+from tools.translate import _
 from base_extended_som.utils import is_dry_run
 
 
@@ -281,6 +282,12 @@ class AccountMove(osv.osv):
             context = {}
         if not isinstance(ids, list):
             ids = [ids]
+
+        if vals.get('state') == 'draft' and self.pool.get('odoo.sync').should_block_draft_reset(
+                cr, uid, self._name, ids, context=context):
+            raise osv.except_osv(
+                _('Invalid operation'),
+                _('A synchronized journal entry cannot be reverted to draft.'))
 
         res = super(AccountMove, self).write(cr, uid, ids, vals, context=context)
 
