@@ -12,36 +12,33 @@ i `ODOO_COMPANY` amb els identificadors de les companyies. Comprova'ls amb
 `SELECT id, name FROM res_company;` a cada sistema. A Odoo selecciona la
 companyia d'assentaments, no la d'`all_in`.
 
-Exemple per al segon trimestre de 2026. La data final és **exclusiva**.
-Desa els CSV fora del repositori.
+Exemple amb connexions fictícies. Adapta els valors i utilitza `~/.pgpass`
+o introdueix les contrasenyes quan les demani `psql`.
 
 ```bash
-quarter=( -v date_from=2026-04-01 -v date_to=2026-07-01 )
-out=$(mktemp -d)
-echo "$out"
+export ERP_DB="host=localhost port=5433 dbname=somenergia user=readonly"
+export ODOO_DB="host=localhost port=5434 dbname=odoo180 user=readonly"
+export ERP_COMPANY=1
+export ODOO_COMPANY=45
 
-export_csv() {
-    psql -X -v ON_ERROR_STOP=1 --csv "${quarter[@]}" \
-        -d "$1" -v company_id="$2" -f "$3.sql" > "$out/$3.csv"
-}
-
-export_csv "${ERP_DB:?}" "${ERP_COMPANY:?}" erp_account_balances &&
-export_csv "${ODOO_DB:?}" "${ODOO_COMPANY:?}" odoo_account_balances &&
-python3 compare_account_balances.py \
-    "$out/erp_account_balances.csv" "$out/odoo_account_balances.csv" \
-    > "$out/differences.csv"
+./run_reconciliation.sh 2026 Q2
 ```
+
+Indica l'any i el trimestre (`Q1` a `Q4`). La data final és **exclusiva**:
+per a `2026 Q2` es processen els apunts des de l'1 d'abril fins al 30 de juny.
+Cada execució mostra el directori nou `~/reconciliation/2026_Q2/run.XXXXXXXX/`
+amb `erp_account_balances.csv`, `odoo_account_balances.csv` i `differences.csv`.
 
 `differences.csv` només conté les incidències. Les diferències són **ERP − Odoo**,
 amb imports decimals exactes. Un compte absent es tracta com a zero per al càlcul
 i es marca com a `only_erp` o `only_odoo`. `mismatch` indica que almenys una
 magnitud difereix, encara que el saldo coincideixi.
 
-| Codi de sortida del comparador | Significat |
+| Codi de sortida | Significat |
 |---|---|
 | 0 | Coincidència agregada; el CSV només té la capçalera. |
 | 1 | Hi ha diferències. Revisa els comptes indicats. |
-| 2 | Entrada invàlida, buida o amb codis absents o duplicats. Revisa l'exportació. |
+| 2 | Configuració o exportació fallida, entrada buida o invàlida. Descarta els CSV parcials. |
 
 Els dos sistemes filtren per data de l'apunt i exclouen els apunts amb deure
 i haver zero. L'ERP agrupa els comptes que comparteixen `odoo_account_code`;
@@ -52,14 +49,16 @@ L'obertura s'inclou si la data cau dins del rang. No s'afegeixen saldos anterior
 ## Controls abans de tancar el trimestre
 
 El cron selecciona per data de l'assentament i exigeix que **tots** els apunts
-siguin vàlids. L'exportació ERP filtra cada apunt individualment. Executa també:
+siguin vàlids. L'exportació ERP filtra cada apunt individualment. Per incloure
+els dos controls en la mateixa execució, afegeix `--checks`:
 
 ```bash
-export_csv "$ERP_DB" "$ERP_COMPANY" erp_date_mismatches
-export_csv "$ERP_DB" "$ERP_COMPANY" erp_invalid_move_lines
+./run_reconciliation.sh 2026 Q2 --checks
 ```
 
-Revisa les files que travessen el límit del trimestre i els assentaments amb
+Revisa `erp_date_mismatches.csv` i `erp_invalid_move_lines.csv` encara que la
+comparació retorni 0: les files dels controls no alteren el resultat agregat.
+Identifica les files que travessen el límit del trimestre i els assentaments amb
 apunts no vàlids, fins i tot si aquests tenen import zero. Aquests controls
 poden recórrer l'històric si `account_move.date` no està indexat.
 
@@ -69,3 +68,4 @@ dins la companyia corresponent. Conserva els CSV, les dates i les companyies
 amb l'informe comptable del mateix moment.
 
 Proves del comparador: `python3 -m unittest test_compare_account_balances`.
+Proves de l'execució trimestral amb `psql` simulat: `bash test_run_reconciliation.sh`.
