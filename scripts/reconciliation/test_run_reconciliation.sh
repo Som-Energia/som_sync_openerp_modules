@@ -25,15 +25,21 @@ export -f psql
 grep -q 'odoo -v company_id=45' calls
 grep -q 'erp -v company_id=1' calls
 [[ $(wc -l < reconciliation/2026_Q4/run.*/differences.csv) == 1 ]]
+log=$(echo reconciliation/2026_Q4/run.*/reconciliation.log)
+grep -Fq '[5/5] Comparing account balances' "$log"
+grep -Fq 'ERP accounts: 1 | Odoo accounts: 1' "$log"
+grep -Fq 'Status: OK | Total:' "$log"
 
 status=0
 count=2 "$runner" 2026 Q4 || status=$?
 [[ $status == 1 && $(wc -l < calls) == 6 ]]
 grep -q '001,mismatch,-1,0,0,0' reconciliation/2026_Q4/run.*/differences.csv
+grep -q 'Status: DIFFERENCES' reconciliation/2026_Q4/run.*/reconciliation.log
 
 status=0
 scenario=failure "$runner" 2026 Q1 || status=$?
 [[ $status == 2 && $(wc -l < calls) == 8 ]]
+grep -q 'Status: ERROR' reconciliation/2026_Q1/run.*/reconciliation.log
 if compgen -G 'reconciliation/2026_Q1/run.*/differences.csv'; then
     exit 1
 fi

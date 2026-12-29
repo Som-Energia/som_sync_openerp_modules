@@ -29,6 +29,11 @@ per a `2026 Q2` es processen els apunts des de l'1 d'abril fins al 30 de juny.
 Cada execució mostra el directori nou `~/reconciliation/2026_Q2/run.XXXXXXXX/`
 amb `erp_account_balances.csv`, `odoo_account_balances.csv` i `differences.csv`.
 
+El terminal i `reconciliation.log` mostren l'inici i el final, el pas actual,
+les files exportades, la durada de cada pas i el total. Durant cada consulta
+hi ha un avís cada 30 segons amb el temps transcorregut. El resum indica
+`OK`, `DIFFERENCES` o `ERROR`. Els errors detallats de `psql` surten al terminal.
+
 `differences.csv` només conté les incidències. Les diferències són **ERP − Odoo**,
 amb imports decimals exactes. Un compte absent es tracta com a zero per al càlcul
 i es marca com a `only_erp` o `only_odoo`. `mismatch` indica que almenys una

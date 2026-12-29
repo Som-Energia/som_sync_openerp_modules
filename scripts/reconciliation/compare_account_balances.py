@@ -67,6 +67,8 @@ def main():
         except (OSError, ValueError, csv.Error) as error:
             parser.error('{}: {}'.format(path, error))
     differences = compare(exports[0], exports[1], sys.stdout)
+    print('ERP accounts: {} | Odoo accounts: {}'.format(len(exports[0]), len(exports[1])),
+          file=sys.stderr)
     print('Accounts with differences: {}'.format(differences), file=sys.stderr)
     return int(differences > 0)
 
