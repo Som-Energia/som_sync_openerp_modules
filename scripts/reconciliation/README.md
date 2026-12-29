@@ -6,18 +6,18 @@ sincronització, sense canvis comptables entre les dues lectures.
 
 ## Exportació i comparació
 
-Des de `scripts/reconciliation/`, amb Bash, `psql` 12 o superior i Python 3.8+.
-Configura `ERP_DB` i `ODOO_DB` amb les connexions de lectura i `ERP_COMPANY`
-i `ODOO_COMPANY` amb els identificadors de les companyies. Comprova'ls amb
+Des de `scripts/reconciliation/`, amb Bash i Python 3.8+ amb `psycopg2`.
+L'exportador llegeix `scripts/dbconfig.py` local amb Python 3. Defineix-hi
+`psycopg` (ERP) i `psycopg_odoo` (Odoo) com a diccionaris de connexió amb
+`database`, `host`, `port`, `user` i `password`. Mantén el fitxer fora de Git.
+
+Configura els identificadors de les companyies. Comprova'ls amb
 `SELECT id, name FROM res_company;` a cada sistema. A Odoo selecciona la
 companyia d'assentaments, no la d'`all_in`.
 
-Exemple amb connexions fictícies. Adapta els valors i utilitza `~/.pgpass`
-o introdueix les contrasenyes quan les demani `psql`.
+Exemple amb identificadors de companyia que cal adaptar:
 
 ```bash
-export ERP_DB="host=localhost port=5433 dbname=somenergia user=readonly"
-export ODOO_DB="host=localhost port=5434 dbname=odoo180 user=readonly"
 export ERP_COMPANY=1
 export ODOO_COMPANY=45
 
@@ -32,7 +32,7 @@ amb `erp_account_balances.csv`, `odoo_account_balances.csv` i `differences.csv`.
 El terminal i `reconciliation.log` mostren l'inici i el final, el pas actual,
 les files exportades, la durada de cada pas i el total. Durant cada consulta
 hi ha un avís cada 30 segons amb el temps transcorregut. El resum indica
-`OK`, `DIFFERENCES` o `ERROR`. Els errors detallats de `psql` surten al terminal.
+`OK`, `DIFFERENCES` o `ERROR`. Els errors de connexió ometen les dades sensibles.
 
 `differences.csv` només conté les incidències. Les diferències són **ERP − Odoo**,
 amb imports decimals exactes. Un compte absent es tracta com a zero per al càlcul
@@ -73,4 +73,4 @@ dins la companyia corresponent. Conserva els CSV, les dates i les companyies
 amb l'informe comptable del mateix moment.
 
 Proves del comparador: `python3 -m unittest test_compare_account_balances`.
-Proves de l'execució trimestral amb `psql` simulat: `bash test_run_reconciliation.sh`.
+Proves amb configuració fictícia i controlador simulat: `bash test_run_reconciliation.sh`.

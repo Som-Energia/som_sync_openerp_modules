@@ -7,9 +7,9 @@ SELECT COALESCE(NULLIF(aa.odoo_account_code, ''), aa.code) AS account_code,
 FROM account_move_line aml
 JOIN account_account aa ON aa.id = aml.account_id
 JOIN account_move am ON am.id = aml.move_id
-WHERE aa.company_id = :'company_id'::integer
-  AND aml.date >= :'date_from'::date
-  AND aml.date < :'date_to'::date
+WHERE aa.company_id = %(company_id)s
+  AND aml.date >= %(date_from)s
+  AND aml.date < %(date_to)s
   AND am.state = 'posted'
   AND aml.state = 'valid'
   AND (aml.debit <> 0 OR aml.credit <> 0)

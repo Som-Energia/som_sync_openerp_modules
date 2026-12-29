@@ -8,9 +8,8 @@ if [[ $# -lt 2 || $# -gt 3 || ! $1 =~ ^[1-9][0-9]{3}$ ||
     exit 2
 fi
 
-if [[ -z ${ERP_DB:-} || -z ${ODOO_DB:-} ||
-      ! ${ERP_COMPANY:-} =~ ^[1-9][0-9]*$ || ! ${ODOO_COMPANY:-} =~ ^[1-9][0-9]*$ ]]; then
-    echo "Set ERP_DB, ODOO_DB and positive ERP_COMPANY and ODOO_COMPANY IDs." >&2
+if [[ ! ${ERP_COMPANY:-} =~ ^[1-9][0-9]*$ || ! ${ODOO_COMPANY:-} =~ ^[1-9][0-9]*$ ]]; then
+    echo "Set positive ERP_COMPANY and ODOO_COMPANY IDs." >&2
     exit 2
 fi
 
@@ -57,25 +56,23 @@ heartbeat() {
 export_csv() {
     local step_start=$SECONDS
     step=$((step + 1))
-    log "[$step/$steps] Exporting $3 ($start to $end, exclusive)"
+    log "[$step/$steps] Exporting $1 ($start to $end, exclusive)"
     {
-        psql -X -v ON_ERROR_STOP=1 --csv -d "$1" -v company_id="$2" \
-            -v date_from="$start" -v date_to="$end" -f "$scripts/$3.sql" \
-            > "$out/$3.csv" || exit 2
-    } | heartbeat "$3" || {
-        log "$3 failed after $(elapsed "$step_start")"
+        python3 -B "$scripts/export_csv.py" "$1" "$start" "$end" "$out" || exit 2
+    } | heartbeat "$1" || {
+        log "$1 failed after $(elapsed "$step_start")"
         exit 2
     }
     local rows
-    rows=$(wc -l < "$out/$3.csv")
-    log "$3: $((rows - 1)) rows | $(elapsed "$step_start")"
+    rows=$(wc -l < "$out/$1.csv")
+    log "$1: $((rows - 1)) rows | $(elapsed "$step_start")"
 }
 
-export_csv "$ERP_DB" "$ERP_COMPANY" erp_account_balances
-export_csv "$ODOO_DB" "$ODOO_COMPANY" odoo_account_balances
+export_csv erp_account_balances
+export_csv odoo_account_balances
 if [[ ${3:-} == --checks ]]; then
-    export_csv "$ERP_DB" "$ERP_COMPANY" erp_date_mismatches
-    export_csv "$ERP_DB" "$ERP_COMPANY" erp_invalid_move_lines
+    export_csv erp_date_mismatches
+    export_csv erp_invalid_move_lines
 fi
 
 step_start=$SECONDS

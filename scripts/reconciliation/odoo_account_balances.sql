@@ -7,9 +7,9 @@ SELECT aa.code_store ->> split_part(rc.parent_path, '/', 1) AS account_code,
 FROM account_move_line aml
 JOIN account_account aa ON aa.id = aml.account_id
 JOIN res_company rc ON rc.id = aml.company_id
-WHERE aml.company_id = :'company_id'::integer
-  AND aml.date >= :'date_from'::date
-  AND aml.date < :'date_to'::date
+WHERE aml.company_id = %(company_id)s
+  AND aml.date >= %(date_from)s
+  AND aml.date < %(date_to)s
   AND aml.parent_state = 'posted'
   AND (aml.debit <> 0 OR aml.credit <> 0)
 GROUP BY 1
